@@ -390,6 +390,18 @@ fn run_windows_hook_loop() {
 }
 
 #[cfg(target_os = "macos")]
+static TAP_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn permission_status() -> [bool; 3] {
+    [
+        accessibility::accessibility_granted(),
+        accessibility::input_monitoring_granted(),
+        TAP_ACTIVE.load(Ordering::Relaxed),
+    ]
+}
+
+#[cfg(target_os = "macos")]
 mod accessibility {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
@@ -415,11 +427,11 @@ mod accessibility {
     const K_IOHID_REQUEST_TYPE_LISTEN_EVENT: u32 = 1;
     const K_IOHID_ACCESS_GRANTED: u32 = 0;
 
-    fn accessibility_granted() -> bool {
+    pub(super) fn accessibility_granted() -> bool {
         unsafe { AXIsProcessTrusted() != 0 || CGPreflightPostEventAccess() != 0 }
     }
 
-    fn input_monitoring_granted() -> bool {
+    pub(super) fn input_monitoring_granted() -> bool {
         // CGPreflightListenEventAccess can stay false on macOS 15+ even when
         // the toggle is on, so accept either signal.
         unsafe {
@@ -597,7 +609,6 @@ fn run_macos_hook_loop(app: AppHandle) {
             continue;
         }
 
-        report(true);
         let result = CGEventTap::with_enabled(
             CGEventTapLocation::HID,
             CGEventTapPlacement::HeadInsertEventTap,
@@ -608,7 +619,10 @@ fn run_macos_hook_loop(app: AppHandle) {
                 CallbackResult::Keep
             },
             || {
+                TAP_ACTIVE.store(true, Ordering::Relaxed);
+                report(true);
                 CFRunLoop::run_current();
+                TAP_ACTIVE.store(false, Ordering::Relaxed);
             },
         );
 

@@ -1,6 +1,8 @@
 import { revision, isNewerVersion, fetchLatestVersion } from "../extensions/ai-link/releases";
 import "./style.css";
 import "../extensions/ai-link/settings";
+import { attachGuide } from "../extensions/ai-link/permissions";
+attachGuide();
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";

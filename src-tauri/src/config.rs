@@ -124,6 +124,11 @@ impl AppSettings {
 }
 
 fn data_dir(name: &str) -> PathBuf {
+    if let Some(dir) = std::env::var_os("SEVENPAWS_NOTIFY_PROFILE").map(PathBuf::from) {
+        if dir.is_absolute() {
+            return dir.join(name);
+        }
+    }
     #[cfg(windows)]
     {
         let base = std::env::var("APPDATA")

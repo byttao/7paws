@@ -5,6 +5,7 @@ mod cats;
 mod config;
 mod input_hook;
 mod keymap;
+mod mac_permissions;
 #[cfg(target_os = "macos")]
 mod keymap_macos;
 #[cfg(target_os = "macos")]
@@ -1242,7 +1243,11 @@ fn run_inner(_restarting: bool) {
             let handle = app.handle().clone();
             let s = settings_setup.lock().unwrap().clone();
 
-            if s.autostart {
+            // A side-by-side AI build must not take over the original pet's login item.
+            if s.autostart
+                && !ai_link::notifications_only()
+                && app.config().identifier != "com.byttao.7paws.ai"
+            {
                 // Re-register under the new name after the 7paws rename.
                 let _ = set_autostart(true);
             }
@@ -1283,8 +1288,14 @@ fn run_inner(_restarting: bool) {
             }
 
             ai_link::start(handle.clone());
+            #[cfg(target_os = "macos")]
+            if std::env::args_os().any(|arg| arg == "--show-settings") {
+                show_settings_window(&handle);
+            }
             tray::setup_tray(&handle, settings_setup.clone())?;
-            input_hook::start_global_hooks(handle.clone(), settings_setup.clone());
+            if !ai_link::notifications_only() {
+                input_hook::start_global_hooks(handle.clone(), settings_setup.clone());
+            }
             #[cfg(windows)]
             windows_zorder::start_guard(handle.clone(), settings_setup.clone(), drag_setup.clone());
             start_hit_test_loop(
@@ -1302,6 +1313,8 @@ fn run_inner(_restarting: bool) {
             get_settings,
             update_settings,
             open_settings,
+            mac_permissions::input_permissions,
+            mac_permissions::open_input_permission,
             ai_link::ai_link_status,
             ai_link::ai_link_configure,
             reminder::show_reminder_bubble,

@@ -1,0 +1,24 @@
+#permNotice {
+  position:absolute; z-index:16; left:50%; top:4px; transform:translateX(-50%);
+  max-width:calc(100% - 12px); min-height:28px; padding:4px 12px; cursor:pointer;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  border:1px solid var(--line); border-radius:16px; background:var(--paper); color:var(--ink);
+  box-shadow:0 2px 6px #24180121; font:600 12px/18px system-ui,sans-serif;
+}
+#permNotice.hidden,.access-guide[hidden]{display:none}
+@media (max-height:155px) { #permNotice {display:none} }
+#permNotice:hover,.access-rows button:hover{background:var(--paper-2)}
+#permNotice:active,.access-guide button:active{background:var(--accent-soft)}
+#permNotice:focus-visible,.access-guide button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.access-head,.access-rows button{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.access-head strong{font-size:13px}
+.access-guide button{font:inherit;cursor:pointer;color:var(--ink)}
+.access-head button{font-size:11px;padding:4px;min-height:24px;border:0;background:transparent;color:#72562f;border-radius:6px}
+.access-head button:hover{background:var(--paper-2)}
+.access-guide p{margin:4px 0 8px;font-size:12px;color:#665f53;line-height:1.5}
+.access-rows{display:grid;gap:4px}
+.access-rows button{width:100%;border:1px solid var(--line);background:#fffdf9;min-height:32px;padding:6px 8px;border-radius:8px;text-align:left;font-size:12px}
+.access-rows b{font-size:11px;white-space:nowrap;color:#8c5316;font-weight:600}
+.access-rows .is-on b,.access-guide.ready p{color:#26714e}
+.access-guide button:disabled{opacity:.55;cursor:wait}
+@media (prefers-reduced-motion:no-preference) { .access-guide button,#permNotice{transition:background-color 140ms} }

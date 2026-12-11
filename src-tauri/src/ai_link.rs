@@ -31,6 +31,11 @@ struct Link {
     writer: Mutex<()>,
 }
 
+/// Opt-in companion mode needs no global input access or login registration.
+pub(crate) fn notifications_only() -> bool {
+    std::env::args_os().any(|arg| arg == "--notifications-only")
+}
+
 fn path() -> PathBuf {
     config::app_data_dir().join("ai-link.json")
 }

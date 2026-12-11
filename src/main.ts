@@ -1,4 +1,5 @@
 import "./style.css";
+import { bindPrompt, includePrompt } from "../extensions/ai-link/permissions";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -13,7 +14,7 @@ import type { AppSettings, CatInput, CustomCat } from "./types";
 const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
 const stage = document.getElementById("stage") as HTMLDivElement;
-const permNotice = document.getElementById("permNotice") as HTMLDivElement;
+const permNotice = document.getElementById("permNotice") as HTMLButtonElement;
 
 let settings: AppSettings = { ...defaultSettings };
 let customCats: CustomCat[] = [];
@@ -149,7 +150,7 @@ async function boot() {
 
   try {
     scene = new SevenPawsPet(stage, sceneSettings(), customCats, (regions) => {
-      if (isTauri) void invoke("set_hit_regions", { regions });
+      if (isTauri) void invoke("set_hit_regions", { regions: includePrompt(permNotice, regions) });
     }, win7Mode, true);
   } catch (error) {
     if (isTauri) {
@@ -205,9 +206,7 @@ async function boot() {
       customCats = ev.payload;
       scene.applySettings(sceneSettings(), customCats);
     });
-    await listen<{ trusted: boolean }>("cat-input-status", (ev) => {
-      permNotice.classList.toggle("hidden", ev.payload.trusted);
-    });
+    bindPrompt(permNotice, () => scene.refreshHitRegions());
   }
 
   window.addEventListener("resize", () => {
