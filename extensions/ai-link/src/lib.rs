@@ -1,5 +1,9 @@
 //! Window-system independent, receive-only Hub client.
 pub mod queue;
+use rustls::{
+    pki_types::{pem::PemObject, CertificateDer},
+    ClientConfig, RootCertStore,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -9,9 +13,15 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{
-    client_tls_with_config, protocol::WebSocketConfig, stream::MaybeTlsStream, Message, WebSocket,
+    client_tls_with_config, protocol::WebSocketConfig, stream::MaybeTlsStream, Connector, Message,
+    WebSocket,
 };
 use url::{Host, Url};
+use x509_cert::{
+    der::Decode,
+    ext::pkix::{BasicConstraints, KeyUsage},
+    Certificate,
+};
 
 #[derive(Deserialize, Serialize, PartialEq, Clone)]
 pub struct Config {
@@ -19,6 +29,19 @@ pub struct Config {
     pub url: String,
     pub device_id: String,
     pub token: String,
+    /// A private trust anchor for this profile only. Never add it to the OS keychain.
+    #[serde(
+        default,
+        deserialize_with = "read_ca",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ca_pem: Option<String>,
+}
+
+// Missing fields keep legacy profiles working. A present but invalid pin
+// must never silently turn into a system-trust profile.
+fn read_ca<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 
 impl Config {
@@ -36,6 +59,81 @@ impl Config {
         }
         let bytes = std::fs::read(path).map_err(|_| "invalid")?;
         serde_json::from_slice::<Self>(&bytes).map_err(|_| "invalid")
+    }
+
+    fn connector(&self) -> Result<Option<Connector>, &'static str> {
+        let Some(pem) = self.ca_pem.as_deref() else {
+            // Preserve the system trust store for pre-existing profiles.
+            return Ok(None);
+        };
+        let pem = pem.trim();
+        if !pem.starts_with("-----BEGIN CERTIFICATE-----")
+            || !pem.ends_with("-----END CERTIFICATE-----")
+            || pem.matches("-----BEGIN ").count() != 1
+            || pem.matches("-----END ").count() != 1
+        {
+            return Err("ca_invalid");
+        }
+        let cert = CertificateDer::from_pem_slice(pem.as_bytes()).map_err(|_| "ca_invalid")?;
+        // WebPKI checks the leaf and intermediates. A trust anchor itself is
+        // normally exempt, so reject expired and non-CA anchors explicitly.
+        let ca = Certificate::from_der(cert.as_ref())
+            .map_err(|_| "ca_invalid")?
+            .tbs_certificate;
+        let now = std::time::SystemTime::now();
+        if now < ca.validity.not_before.to_system_time()
+            || now > ca.validity.not_after.to_system_time()
+        {
+            return Err("ca_expired");
+        }
+        if !ca
+            .get::<BasicConstraints>()
+            .map_err(|_| "ca_invalid")?
+            .is_some_and(|(_, bc)| bc.ca)
+            || ca
+                .get::<KeyUsage>()
+                .map_err(|_| "ca_invalid")?
+                .is_some_and(|(_, ku)| !ku.key_cert_sign())
+        {
+            return Err("ca_invalid");
+        }
+        let mut roots = RootCertStore::empty();
+        roots.add(cert).map_err(|_| "ca_invalid")?;
+        let tls = ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        // Explicit connector: no public roots, no redirect and no native TLS fallback.
+        Ok(Some(Connector::Rustls(tls.into())))
+    }
+
+    /// Verify the candidate before committing it. Reuse the authenticated
+    /// stream for an identical import, and return the already-open stream
+    /// when switching profiles so there is no second login or token race.
+    pub fn pair<T>(
+        &self,
+        connected: Option<&Config>,
+        authenticate: impl FnOnce(&Self) -> Result<T, &'static str>,
+        save: impl FnOnce(&[u8]) -> Result<(), &'static str>,
+    ) -> Result<Option<T>, &'static str> {
+        self.endpoint()?;
+        if !self.enabled {
+            return Err("disabled");
+        }
+        let bytes = self.bytes()?;
+        if Some(self) == connected {
+            return Ok(None);
+        }
+        let stream = authenticate(self)?;
+        save(&bytes)?;
+        Ok(Some(stream))
+    }
+
+    pub fn bytes(&self) -> Result<Vec<u8>, &'static str> {
+        let bytes = serde_json::to_vec(self).map_err(|_| "invalid")?;
+        if bytes.len() > 8192 {
+            return Err("invalid");
+        }
+        Ok(bytes)
     }
 
     pub fn endpoint(&self) -> Result<Url, &'static str> {
@@ -57,6 +155,9 @@ impl Config {
             || !self.token.bytes().all(|b| b.is_ascii_graphic())
         {
             return Err("invalid");
+        }
+        if self.ca_pem.is_some() && url.scheme() != "wss" {
+            return Err("tls_required");
         }
         match (url.scheme(), url.host()) {
             ("wss", _) => Ok(url),
@@ -139,6 +240,7 @@ impl Connection {
             return Err("disabled");
         }
         let url = config.endpoint()?;
+        let connector = config.connector()?;
         let host = match url.host().ok_or("invalid")? {
             Host::Ipv4(ip) => ip.to_string(),
             Host::Ipv6(ip) => ip.to_string(),
@@ -160,8 +262,14 @@ impl Connection {
             .read_buffer_size(8192)
             .write_buffer_size(4096);
         // One handshake, no redirects. Only send credentials after TLS and hostname verification.
-        let (mut socket, _) = client_tls_with_config(url.as_str(), tcp, Some(limits), None)
-            .map_err(|_| "handshake")?;
+        let (mut socket, _) = client_tls_with_config(url.as_str(), tcp, Some(limits), connector)
+            .map_err(|_| {
+                if config.ca_pem.is_some() {
+                    "pinned_handshake"
+                } else {
+                    "handshake"
+                }
+            })?;
         let request =
             json!({"v":1,"type":"hello","device_id":config.device_id,"token":config.token});
         socket
@@ -237,6 +345,7 @@ mod tests {
             url: "ws://127.0.0.1:17654/v1/events".into(),
             device_id: "mac.1".into(),
             token: "x".repeat(32),
+            ca_pem: None,
         };
         assert!(config.endpoint().is_ok());
         for url in [
@@ -358,5 +467,59 @@ mod tests {
         assert!(
             matches!(q.advance(now + Duration::from_secs(14)), Change::Show(event) if event.id=="wait")
         );
+    }
+
+    fn test_profile() -> Config {
+        Config {
+            enabled: true,
+            url: "wss://192.0.2.20:17654/v1/events".into(),
+            device_id: "desk".into(),
+            token: "x".repeat(32),
+            ca_pem: None,
+        }
+    }
+
+    #[test]
+    fn pin_cannot_downgrade_or_extend_system_roots() {
+        let mut cfg = test_profile();
+        assert!(matches!(cfg.connector(), Ok(None)));
+        let mut raw = serde_json::to_value(&cfg).unwrap();
+        raw["ca_pem"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<Config>(raw).is_err());
+        for pem in ["", "bad", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----", "-----BEGIN CERTIFICATE-----\nAQ==\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nAQ==\n-----END CERTIFICATE-----"] {
+            cfg.ca_pem = Some(pem.to_string());
+            assert!(matches!(cfg.connector(), Err("ca_invalid")));
+        }
+        cfg.url = "ws://127.0.0.1:17654/v1/events".into();
+        assert_eq!(cfg.endpoint().err(), Some("tls_required"));
+    }
+
+    #[test]
+    fn failed_pairing_never_persists_and_active_profiles_do_not_relogin() {
+        let current = test_profile();
+        let mut next = current.clone();
+        next.token = "y".repeat(32);
+        let result = next.pair::<()>(
+            Some(&current),
+            |_| Err("auth"),
+            |_| panic!("saved invalid credentials"),
+        );
+        assert_eq!(result, Err("auth"));
+        let same = current.pair::<()>(
+            Some(&current),
+            |_| panic!("duplicate login"),
+            |_| panic!("unnecessary write"),
+        );
+        assert_eq!(same, Ok(None));
+        let stream = next.pair(
+            Some(&current),
+            |_| Ok(42),
+            |bytes| {
+                let parsed = serde_json::from_slice::<Config>(bytes).unwrap();
+                assert!(parsed == next);
+                Ok(())
+            },
+        );
+        assert_eq!(stream, Ok(Some(42)));
     }
 }

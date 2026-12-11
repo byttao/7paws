@@ -25,10 +25,18 @@ pub(crate) struct Status {
     configured: bool,
 }
 struct Link {
-    wake: SyncSender<()>,
+    configure: SyncSender<Configure>,
     status: Arc<Mutex<Status>>,
     queue: Arc<Mutex<Alerts>>,
     writer: Mutex<()>,
+}
+
+// One worker owns both authentication and the active stream. The settings
+// command waits off the UI thread, without holding the local preferences lock.
+struct Configure {
+    profile: Option<Config>,
+    enabled: bool,
+    reply: SyncSender<Result<(), &'static str>>,
 }
 
 /// Opt-in companion mode needs no global input access or login registration.
@@ -54,7 +62,7 @@ pub(crate) fn start(app: AppHandle) {
     }
     let queue = Arc::new(Mutex::new(alerts));
     app.manage(Link {
-        wake: tx,
+        configure: tx,
         status: status.clone(),
         queue: queue.clone(),
         writer: Mutex::new(()),
@@ -62,7 +70,12 @@ pub(crate) fn start(app: AppHandle) {
     thread::spawn(move || run(app, rx, status, queue));
 }
 
-fn run(app: AppHandle, rx: Receiver<()>, status: Arc<Mutex<Status>>, queue: Arc<Mutex<Alerts>>) {
+fn run(
+    app: AppHandle,
+    rx: Receiver<Configure>,
+    status: Arc<Mutex<Status>>,
+    queue: Arc<Mutex<Alerts>>,
+) {
     let set = |state, enabled, configured| {
         if let Ok(mut value) = status.lock() {
             *value = Status {
@@ -93,57 +106,99 @@ fn run(app: AppHandle, rx: Receiver<()>, status: Arc<Mutex<Status>>, queue: Arc<
             Change::None => {}
         }
     };
-    'reload: loop {
-        pump(true, None);
-        let config = match Config::load(&path()) {
-            Ok(c) if c.enabled && c.endpoint().is_ok() => c,
-            other => {
-                match other {
-                    Err("missing") => set("disabled", false, false),
-                    Err(error) => set(error, false, false),
-                    Ok(c) if !c.enabled => set("disabled", false, true),
-                    _ => set("invalid", false, false),
+    let mut current = Config::load(&path());
+    let mut live: Option<Connection> = None;
+    let mut delay = 1;
+    loop {
+        let command = if let Some(stream) = live.as_mut() {
+            match stream.next_event() {
+                Ok(event) => pump(false, event),
+                Err(error) => {
+                    live = None;
+                    pump(true, None);
+                    set(error, true, true);
                 }
-                if rx.recv().is_err() {
-                    return;
-                }
-                continue;
             }
-        };
-        let mut delay = 1;
-        loop {
+            match rx.try_recv() {
+                Ok(command) => command,
+                Err(mpsc::TryRecvError::Empty) => continue,
+                Err(mpsc::TryRecvError::Disconnected) => return,
+            }
+        } else if let Some(profile) = current.as_ref().ok().filter(|c| c.enabled) {
             set("connecting", true, true);
-            let error = match Connection::open(&config) {
-                Ok(mut connection) => {
-                    if rx.try_recv().is_ok() {
-                        continue 'reload;
-                    }
-                    set("ready", true, true);
+            match Connection::open(profile) {
+                Ok(connection) => {
                     delay = 1;
-                    loop {
-                        let result = connection.next_event();
-                        if rx.try_recv().is_ok() {
-                            continue 'reload;
-                        }
-                        match result {
-                            Ok(event) => pump(false, event),
-                            Err(e) => break e,
-                        }
+                    live = Some(connection);
+                    set("ready", true, true);
+                    continue;
+                }
+                Err(error) => {
+                    set(error, true, true);
+                    if matches!(
+                        error,
+                        "auth" | "ca_invalid" | "ca_expired" | "pinned_handshake"
+                    ) {
+                        delay = 30;
                     }
                 }
-                Err(e) => e,
-            };
-            // Never keep old sticky alerts on a lost or revoked connection.
-            pump(true, None);
-            set(error, true, true);
-            if error == "auth" {
-                delay = 30;
             }
-            if rx.recv_timeout(Duration::from_secs(delay)).is_ok() {
-                continue 'reload;
+            match rx.recv_timeout(Duration::from_secs(delay)) {
+                Ok(command) => command,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    delay = (delay * 2).min(30);
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
-            delay = (delay * 2).min(30);
-        }
+        } else {
+            match &current {
+                Err("missing") => set("disabled", false, false),
+                Err(error) => set(*error, false, false),
+                Ok(_) => set("disabled", false, true),
+            }
+            let Ok(command) = rx.recv() else { return };
+            command
+        };
+
+        let result = (|| {
+            if let Some(candidate) = command.profile {
+                let connected = current.as_ref().ok().filter(|_| live.is_some());
+                let Some(stream) = candidate.pair(connected, Connection::open, |bytes| {
+                    save_local(path(), bytes)
+                })?
+                else {
+                    return Ok(());
+                };
+                pump(true, None);
+                current = Ok(candidate);
+                live = Some(stream);
+                set("ready", true, true);
+            } else {
+                // Toggling a saved profile must remain possible while the host is offline.
+                let mut saved = Config::load(&path())?;
+                saved.enabled = command.enabled;
+                if current.as_ref().ok() == Some(&saved) {
+                    return Ok(());
+                }
+                save_local(path(), &saved.bytes()?)?;
+                pump(true, None);
+                current = Ok(saved);
+                live = None;
+                set(
+                    if command.enabled {
+                        "connecting"
+                    } else {
+                        "disabled"
+                    },
+                    command.enabled,
+                    true,
+                );
+            }
+            delay = 1;
+            Ok(())
+        })();
+        let _ = command.reply.send(result);
     }
 }
 
@@ -197,7 +252,7 @@ pub(crate) fn ai_link_status(window: WebviewWindow) -> Result<Status, &'static s
 }
 
 #[tauri::command]
-pub(crate) fn ai_link_configure(
+pub(crate) async fn ai_link_configure(
     window: WebviewWindow,
     profile: Option<String>,
     enabled: bool,
@@ -205,22 +260,29 @@ pub(crate) fn ai_link_configure(
     if window.label() != "settings" {
         return Err("forbidden");
     }
-    let link = window.state::<Link>();
-    let _guard = link.writer.lock().map_err(|_| "busy")?;
-    let path = path();
-    let mut config = match profile {
-        Some(raw) if raw.len() <= 8192 => {
-            serde_json::from_str::<Config>(&raw).map_err(|_| "invalid")?
+    let profile = match profile {
+        Some(raw) if raw.len() <= 8192 && enabled => {
+            let mut candidate = serde_json::from_str::<Config>(&raw).map_err(|_| "invalid")?;
+            candidate.enabled = true;
+            candidate.endpoint()?;
+            Some(candidate)
         }
         Some(_) => return Err("invalid"),
-        None => Config::load(&path)?,
+        None => None,
     };
-    config.enabled = enabled;
-    config.endpoint()?;
-    let bytes = serde_json::to_vec_pretty(&config).map_err(|_| "invalid")?;
-    save_local(path, &bytes)?;
-    let _ = link.wake.try_send(());
-    Ok(())
+    let (reply, result) = mpsc::sync_channel(1);
+    window
+        .state::<Link>()
+        .configure
+        .try_send(Configure {
+            profile,
+            enabled,
+            reply,
+        })
+        .map_err(|_| "busy")?;
+    tauri::async_runtime::spawn_blocking(move || result.recv().unwrap_or(Err("busy")))
+        .await
+        .map_err(|_| "busy")?
 }
 
 fn save_local(path: PathBuf, bytes: &[u8]) -> Result<(), &'static str> {

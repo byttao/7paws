@@ -11,6 +11,10 @@ const zh: Labels = {
   auth: "认证失败，请重新配对", offline: "连接中断，正在重试",
   handshake: "连接失败，请检查地址和证书", invalid: "配对文件无效",
   permissions: "请将配置文件权限设为 600", tls_required: "局域网连接需使用 wss",
+  verifying: "正在验证主机和设备，请稍候…", ca_invalid: "配对证书无效，请从主机重新导出。",
+  ca_expired: "证书不在有效期内，请检查时间或重新配对。",
+  pinned_handshake: "无法验证主机，请核对网络和配对文件。",
+  pair_offline: "无法连接主机，请检查局域网和服务状态。", kept: "已保留原配对。", busy: "正在处理，请稍后重试。",
   save: "无法保存配对文件", failed: "操作失败，请重试",
 };
 const en: Labels = {
@@ -20,6 +24,9 @@ const en: Labels = {
   auth: "Pair again to authenticate", offline: "Offline · Retrying",
   handshake: "Check address and certificate", invalid: "Invalid profile",
   permissions: "Set file permissions to 600", tls_required: "LAN requires wss",
+  verifying: "Verifying the host and device…", ca_invalid: "Invalid certificate. Export a new profile.",
+  ca_expired: "Check the clock or renew this profile.", pinned_handshake: "Cannot verify this host. Check the network and profile.",
+  pair_offline: "Cannot reach Hub. Check the network and service.", kept: "Previous profile kept.", busy: "Busy. Try again shortly.",
   save: "Could not save profile", failed: "Try again",
 };
 const tw: Labels = {
@@ -29,6 +36,9 @@ const tw: Labels = {
   auth: "驗證失敗，請重新配對", offline: "連線中斷，正在重試",
   handshake: "請檢查位址和憑證", invalid: "配對檔案無效",
   permissions: "請將設定檔權限設為 600", tls_required: "區域網路需使用 wss",
+  verifying: "正在驗證主機和裝置…", ca_invalid: "配對憑證無效，請從主機重新匯出。",
+  ca_expired: "憑證不在有效期內，請檢查時間或重新配對。", pinned_handshake: "無法驗證主機，請核對網路和配對檔案。",
+  pair_offline: "無法連線至主機，請檢查區域網路和服務狀態。", kept: "已保留原配對。", busy: "處理中，請稍後重試。",
   save: "無法儲存配對檔案", failed: "操作失敗，請重試",
 };
 
@@ -50,6 +60,8 @@ function attach(anchor: Element) {
   const detail = section.querySelector<HTMLElement>("[role=status]")!;
   let status: Status = { state: "disabled", enabled: false, configured: false };
   let problem = "";
+  let saving = false;
+  let keepingPrevious = false;
   function render() {
     const lang = document.documentElement.lang;
     const strings = lang === "en" ? en : lang === "zh-TW" ? tw : zh;
@@ -57,11 +69,12 @@ function attach(anchor: Element) {
     label.textContent = strings.toggle;
     button.textContent = strings.import;
     toggle.checked = status.enabled;
-    toggle.disabled = !status.configured;
-    const state = problem || (!status.configured && status.state === "disabled" ? "missing" : status.state);
-    detail.textContent = strings[state] ?? strings.failed;
+    button.disabled = saving;
+    toggle.disabled = saving || !status.configured;
+    const state = saving ? "verifying" : problem || (!status.configured && status.state === "disabled" ? "missing" : status.state);
+    detail.textContent = (strings[state] ?? strings.failed) + (keepingPrevious && !saving ? " " + strings.kept : "");
     detail.classList.toggle("success", state === "ready");
-    detail.classList.toggle("error", !["missing", "disabled", "connecting", "ready"].includes(state));
+    detail.classList.toggle("error", !["missing", "disabled", "connecting", "ready", "verifying"].includes(state));
   }
   async function refresh() {
     try { status = await invoke<Status>("ai_link_status"); }
@@ -69,7 +82,9 @@ function attach(anchor: Element) {
     render();
   }
   async function save(profile: string | null, enabled: boolean) {
-    button.disabled = toggle.disabled = true;
+    saving = true;
+    keepingPrevious = false;
+    render();
     try {
       await invoke("ai_link_configure", { profile, enabled });
       problem = "";
@@ -77,8 +92,10 @@ function attach(anchor: Element) {
       await refresh();
     } catch (err) {
       problem = typeof err === "string" && Object.hasOwn(zh,err) ? err : "failed";
+      if (profile !== null && problem === "offline") problem = "pair_offline";
+      keepingPrevious = profile !== null && status.configured;
     } finally {
-      button.disabled = false;
+      saving = false;
       render();
     }
   }
@@ -93,7 +110,7 @@ function attach(anchor: Element) {
     try {
       if (file.size > 8192) throw new Error();
       await save(await file.text(), true);
-    } catch { problem = "invalid"; render(); }
+    } catch { problem = "invalid"; keepingPrevious = status.configured; render(); }
   };
   toggle.onchange = () => void save(null, toggle.checked);
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
