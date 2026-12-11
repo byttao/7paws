@@ -2,6 +2,8 @@ import { revision, isNewerVersion, fetchLatestVersion } from "../extensions/ai-l
 import "./style.css";
 import "../extensions/ai-link/settings";
 import { attachGuide } from "../extensions/ai-link/permissions";
+import { attachTiming } from "../extensions/ai-link/timing";
+attachTiming();
 attachGuide();
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

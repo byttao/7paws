@@ -1,3 +1,5 @@
+**[下載 7paws AI 增強版](https://github.com/byttao/7paws/releases/latest)** · 本分支增加唯讀 AI 通知、權限引導與氣泡停留時間設定。下方保留上游原版說明。
+
 <div align="center">
   <img src="assets/logo.png" alt="7paws" width="128" height="128" />
   <h1>7paws</h1>

@@ -313,4 +313,50 @@ mod tests {
             matches!(q.advance(t+Duration::from_secs(11)),Change::Show(event) if event.id=="1")
         );
     }
+
+    #[test]
+    fn timing_is_bounded_and_long_alerts_survive_the_old_timer() {
+        use crate::queue::BubbleTiming;
+        let mut q = Alerts::default();
+        let now = Instant::now();
+        q.set_timing(BubbleTiming {
+            task: 61,
+            reminder: 0,
+        });
+        assert_eq!(q.timing(), BubbleTiming::default());
+        for seconds in [3, 8, 12, 30, 60] {
+            q.set_timing(BubbleTiming {
+                task: seconds,
+                reminder: 4,
+            });
+            q.observe(e(&format!("notify-{seconds}"), "A", State::Completed));
+            assert!(matches!(q.advance(now), Change::Show(_)));
+            assert!(matches!(
+                q.advance(now + Duration::from_secs(seconds - 1)),
+                Change::None
+            ));
+            assert!(matches!(
+                q.advance(now + Duration::from_secs(seconds)),
+                Change::Hide
+            ));
+        }
+        q.local_reminder(now);
+        q.observe(e("pending", "B", State::Failed));
+        assert!(matches!(
+            q.advance(now + Duration::from_secs(4)),
+            Change::None
+        ));
+        assert!(matches!(
+            q.advance(now + Duration::from_secs(5)),
+            Change::Show(_)
+        ));
+        q.observe(e("wait", "C", State::WaitingApproval));
+        assert!(matches!(
+            q.advance(now + Duration::from_secs(6)),
+            Change::Show(_)
+        ));
+        assert!(
+            matches!(q.advance(now + Duration::from_secs(14)), Change::Show(event) if event.id=="wait")
+        );
+    }
 }

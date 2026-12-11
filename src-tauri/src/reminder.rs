@@ -6,25 +6,41 @@ const BUBBLE_WIDTH: f64 = 248.0;
 const BUBBLE_HEIGHT: f64 = 240.0;
 const CARD_TOP: f64 = 12.0;
 
-static LATEST_TEXT: Mutex<Option<String>> = Mutex::new(None);
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct Bubble {
+    text: String,
+    // None means the Rust AI queue alone decides when to advance or dismiss.
+    timeout_ms: Option<u64>,
+    id: u64,
+}
+static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static LATEST_TEXT: Mutex<Option<Bubble>> = Mutex::new(None);
 static CREATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[tauri::command]
 pub(crate) fn show_reminder_bubble(app: AppHandle, text: String) {
-    crate::ai_link::local_reminder(&app);
-    present(&app, text);
+    if text.trim().is_empty() || !crate::main_window_is_visible(&app) {
+        return;
+    }
+    let seconds = crate::ai_link::local_reminder(&app);
+    present(&app, text, Some(seconds * 1000));
 }
 
-pub(crate) fn present(app: &AppHandle, text: String) {
+pub(crate) fn present(app: &AppHandle, text: String, timeout_ms: Option<u64>) {
     let text: String = text.trim().chars().take(120).collect();
     if text.is_empty() || !crate::main_window_is_visible(app) {
         return;
     }
+    let bubble = Bubble {
+        text,
+        timeout_ms,
+        id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+    };
     if let Ok(mut latest) = LATEST_TEXT.lock() {
-        *latest = Some(text.clone());
+        *latest = Some(bubble.clone());
     }
     if let Some(win) = app.get_webview_window("reminder") {
-        let _ = app.emit_to("reminder", "reminder-bubble", text);
+        let _ = app.emit_to("reminder", "reminder-bubble", bubble);
         let _ = win.show();
         return;
     }
@@ -38,7 +54,7 @@ pub(crate) fn present(app: &AppHandle, text: String) {
 }
 
 #[tauri::command]
-pub(crate) fn get_reminder_text() -> Option<String> {
+pub(crate) fn get_reminder_text() -> Option<Bubble> {
     LATEST_TEXT.lock().ok().and_then(|text| text.clone())
 }
 
@@ -74,6 +90,22 @@ pub(crate) fn show_reminder_bubble_ready(app: AppHandle, height: f64) {
     }
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.show();
+}
+
+#[tauri::command]
+pub(crate) fn expire_local_reminder(app: AppHandle, id: u64) {
+    if let Ok(mut latest) = LATEST_TEXT.lock() {
+        if !latest
+            .as_ref()
+            .is_some_and(|b| b.id == id && b.timeout_ms.is_some())
+        {
+            return;
+        }
+        *latest = None;
+    }
+    if let Some(win) = app.get_webview_window("reminder") {
+        let _ = win.destroy();
+    }
 }
 
 #[tauri::command]

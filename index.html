@@ -31,7 +31,10 @@
     </script>
     <div id="stage" role="img" aria-label="7paws 桌面宠物预览" data-i18n-aria="main.stageLabel"></div>
 
-    <button id="permNotice" type="button" class="perm hidden" aria-label="开启打字动画"></button>
+    <div id="permissionPrompt" class="perm hidden">
+      <button id="permNotice" type="button" aria-label="设置打字动画"></button>
+      <button id="dismissPermission" type="button" aria-label="收起提示">×</button>
+    </div>
 
     <script src="/vendor/three.min.js"></script>
     <script src="/vendor/7paws.js"></script>

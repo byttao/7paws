@@ -50,6 +50,29 @@ impl Event {
     }
 }
 
+/// Display preferences stay on the client, independent of device credentials.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+pub struct BubbleTiming {
+    pub task: u64,
+    pub reminder: u64,
+}
+
+impl Default for BubbleTiming {
+    fn default() -> Self {
+        Self {
+            task: 8,
+            reminder: 10,
+        }
+    }
+}
+impl BubbleTiming {
+    pub fn valid(&self) -> bool {
+        [self.task, self.reminder]
+            .iter()
+            .all(|s| (3..=60).contains(s))
+    }
+}
+
 #[derive(Default)]
 pub struct Alerts {
     seen: VecDeque<String>,
@@ -57,6 +80,7 @@ pub struct Alerts {
     active: Option<(Event, Instant)>,
     local_until: Option<Instant>,
     hide: bool,
+    duration: BubbleTiming,
 }
 
 pub enum Change {
@@ -66,6 +90,16 @@ pub enum Change {
 }
 
 impl Alerts {
+    pub fn set_timing(&mut self, value: BubbleTiming) {
+        if value.valid() {
+            self.duration = value;
+        }
+    }
+
+    pub fn timing(&self) -> BubbleTiming {
+        self.duration
+    }
+
     fn admit(&mut self, event: Event) {
         if self.pending.len() == MAX_QUEUE {
             let Some(index) = self
@@ -128,7 +162,7 @@ impl Alerts {
         }
     }
 
-    /// The existing local reminder always has a ten-second slot, including its speech timer.
+    /// Reserve the local reminder window without changing the speech interval.
     pub fn local_reminder(&mut self, now: Instant) {
         if let Some((e, _)) = self.active.take() {
             if e.waiting() {
@@ -136,7 +170,7 @@ impl Alerts {
             }
         }
         self.hide = false;
-        self.local_until = Some(now + Duration::from_millis(10200));
+        self.local_until = Some(now + Duration::from_millis(self.duration.reminder * 1000 + 200));
     }
 
     pub fn clear(&mut self) {
@@ -175,7 +209,11 @@ impl Alerts {
             .unwrap()
             .0;
         let next = self.pending.remove(index).unwrap();
-        let hold = if next.state == State::Working { 3 } else { 8 };
+        let hold = match next.state {
+            State::Working => 3,
+            State::WaitingApproval | State::WaitingQuestion => 8,
+            _ => self.duration.task,
+        };
         self.active = Some((next.clone(), now + Duration::from_secs(hold)));
         self.hide = false;
         Change::Show(next)

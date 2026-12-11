@@ -1,4 +1,5 @@
 {
+  "version": "0.6.0-ai.3",
   "productName": "7paws AI",
   "identifier": "com.byttao.7paws.ai",
   "bundle": { "shortDescription": "7paws with read-only task notifications" }

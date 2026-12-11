@@ -1,3 +1,5 @@
+**[Download 7paws AI](https://github.com/byttao/7paws/releases/latest)** · The enhanced branch adds read-only AI notifications, permission guidance and adjustable bubble duration. Original project documentation follows.
+
 <div align="center">
   <img src="assets/logo.png" alt="7paws" width="128" height="128" />
   <h1>7paws</h1>

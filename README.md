@@ -1,16 +1,28 @@
 <div align="center">
   <img src="assets/logo.png" alt="7paws" width="128" height="128" />
-  <h1>7paws</h1>
+  <h1>7paws AI</h1>
   <p>Windows 与 macOS 的 3D 桌面小猫桌宠<br>全局键鼠响应 · 照片或 AI 定制专属猫咪 · 摸猫呼噜 · 点击穿透</p>
-  <p><a href="https://github.com/7wdn/7paws">GitHub</a> &nbsp;|&nbsp; <a href="https://github.com/7wdn/7paws/releases">下载</a> &nbsp;|&nbsp; <a href="https://github.com/7wdn/7paws/issues">反馈</a></p>
+  <p><a href="https://github.com/byttao/7paws">增强版仓库</a> &nbsp;|&nbsp; <a href="https://github.com/byttao/7paws/releases">下载</a> &nbsp;|&nbsp; <a href="extensions/ai-link/README.md">接入说明</a></p>
   <p>语言：<a href="README.en.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a></p>
 </div>
 
+## 增强版下载与使用
+
+[下载 7paws AI](https://github.com/byttao/7paws/releases/latest) · [AI 任务通知说明](extensions/ai-link/README.md) · [上游 7paws](https://github.com/7wdn/7paws)
+
+默认分支 `enhanced` 在上游 Tauri 版的基础上加入了只读 AI 通知、分段气泡和 macOS 权限引导。安装包只提供桌宠客户端。AI 通知需要已配置的兼容 Hub 和每台设备自己的配对文件。未配对时可正常使用猫咪。
+
+- 右键猫咪进入「气泡停留时间」，任务结果和定时提醒可分别设置 3–60 秒。
+- Mac 版请把 **7paws AI.app** 固定在应用程序目录后再授权。原版 7paws 的权限不会自动转移。升级后若系统开关已开，当前版本仍显示未生效，请重新授权当前应用，再重启猫咪。未授权不会挡住 AI 通知。
+- Windows 版提供 x64 安装包和便携包。先退出原版，再打开增强版。公共安装包不含私有服务、聊天、配对凭据或证书。
+
+下方保留原项目的功能说明和版本历史。原生版等其他变体请以对应仓库的发布页为准。
+
 <div align="center">
-  <a href="https://github.com/7wdn/7paws/releases"><img src="https://img.shields.io/github/v/release/7wdn/7paws?include_prereleases&amp;style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/byttao/7paws/releases"><img src="https://img.shields.io/github/v/release/byttao/7paws?include_prereleases&amp;style=flat-square" alt="Release" /></a>
   <a href="https://github.com/7wdn/7paws"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue?style=flat-square" alt="Platforms" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License" /></a>
-  <a href="https://github.com/7wdn/7paws/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/7wdn/7paws/ci.yml?branch=main&amp;style=flat-square" alt="CI" /></a>
+  <a href="https://github.com/byttao/7paws/actions/workflows/ai-link.yml"><img src="https://img.shields.io/github/actions/workflow/status/byttao/7paws/ai-link.yml?branch=enhanced&amp;style=flat-square" alt="CI" /></a>
 </div>
 
 <div align="center">
@@ -76,7 +88,7 @@
 
 ## 下载安装
 
-安装包发布在 [GitHub Releases](https://github.com/7wdn/7paws/releases)。
+增强版安装包发布在 [GitHub Releases](https://github.com/byttao/7paws/releases)。以下是[上游原版](https://github.com/7wdn/7paws/releases)的包型说明。
 
 | 平台 | 安装包 | 说明 |
 | --- | --- | --- |

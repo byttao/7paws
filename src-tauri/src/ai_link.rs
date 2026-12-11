@@ -2,7 +2,7 @@
 use crate::{config, reminder};
 use serde::Serialize;
 use sevenpaws_ai_link::{
-    queue::{Alerts, Change},
+    queue::{Alerts, BubbleTiming, Change},
     Config, Connection,
 };
 use std::{
@@ -46,7 +46,13 @@ pub(crate) fn start(app: AppHandle) {
         enabled: false,
         configured: false,
     }));
-    let queue = Arc::new(Mutex::new(Alerts::default()));
+    let mut alerts = Alerts::default();
+    if let Ok(bytes) = fs::read(timing_path()) {
+        if let Ok(timing) = serde_json::from_slice::<BubbleTiming>(&bytes) {
+            alerts.set_timing(timing);
+        }
+    }
+    let queue = Arc::new(Mutex::new(alerts));
     app.manage(Link {
         wake: tx,
         status: status.clone(),
@@ -82,7 +88,7 @@ fn run(app: AppHandle, rx: Receiver<()>, status: Arc<Mutex<Status>>, queue: Arc<
             return;
         };
         match change {
-            Change::Show(event) => reminder::present(&app, event.bubble()),
+            Change::Show(event) => reminder::present(&app, event.bubble(), None),
             Change::Hide => reminder::close_reminder_bubble(app.clone()),
             Change::None => {}
         }
@@ -141,13 +147,43 @@ fn run(app: AppHandle, rx: Receiver<()>, status: Arc<Mutex<Status>>, queue: Arc<
     }
 }
 
-// Let scheduled speech reminders keep their original ten seconds on screen.
-pub(crate) fn local_reminder(app: &AppHandle) {
+// The scheduled text reminder owns the window until its own deadline.
+pub(crate) fn local_reminder(app: &AppHandle) -> u64 {
     if let Some(link) = app.try_state::<Link>() {
         if let Ok(mut q) = link.queue.lock() {
             q.local_reminder(Instant::now());
+            return q.timing().reminder;
         }
     }
+    BubbleTiming::default().reminder
+}
+
+fn timing_path() -> PathBuf {
+    config::app_data_dir().join("bubble-timing.json")
+}
+
+#[tauri::command]
+pub(crate) fn bubble_timing(
+    window: WebviewWindow,
+    value: Option<BubbleTiming>,
+) -> Result<BubbleTiming, &'static str> {
+    if window.label() != "settings" {
+        return Err("forbidden");
+    }
+    let link = window.state::<Link>();
+    let _guard = link.writer.lock().map_err(|_| "busy")?;
+    if let Some(timing) = value {
+        if !timing.valid() {
+            return Err("invalid");
+        }
+        save_local(
+            timing_path(),
+            &serde_json::to_vec(&timing).map_err(|_| "save")?,
+        )?;
+        link.queue.lock().map_err(|_| "busy")?.set_timing(timing);
+    }
+    let result = link.queue.lock().map_err(|_| "busy")?.timing();
+    Ok(result)
 }
 
 #[tauri::command]
@@ -182,6 +218,12 @@ pub(crate) fn ai_link_configure(
     config.enabled = enabled;
     config.endpoint()?;
     let bytes = serde_json::to_vec_pretty(&config).map_err(|_| "invalid")?;
+    save_local(path, &bytes)?;
+    let _ = link.wake.try_send(());
+    Ok(())
+}
+
+fn save_local(path: PathBuf, bytes: &[u8]) -> Result<(), &'static str> {
     fs::create_dir_all(config::app_data_dir()).map_err(|_| "save")?;
     // Write a fresh private file; a symlink at the destination is never followed.
     let staging = path.with_extension(format!(
@@ -200,11 +242,10 @@ pub(crate) fn ai_link_configure(
         opts.mode(0o600);
     }
     let mut file = opts.open(&staging).map_err(|_| "save")?;
-    file.write_all(&bytes)
+    file.write_all(bytes)
         .and_then(|_| file.sync_all())
         .map_err(|_| "save")?;
     drop(file);
     fs::rename(staging, path).map_err(|_| "save")?;
-    let _ = link.wake.try_send(());
     Ok(())
 }

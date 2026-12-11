@@ -402,7 +402,7 @@ pub(crate) fn permission_status() -> [bool; 3] {
 }
 
 #[cfg(target_os = "macos")]
-mod accessibility {
+pub(crate) mod accessibility {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXIsProcessTrusted() -> u8;
@@ -446,7 +446,7 @@ mod accessibility {
         accessibility_granted() && input_monitoring_granted()
     }
 
-    pub fn prompt() {
+    pub fn prompt(monitoring: bool) {
         use core_foundation::base::TCFType;
         use core_foundation::boolean::CFBoolean;
         use core_foundation::dictionary::CFDictionary;
@@ -457,9 +457,14 @@ mod accessibility {
         let options: CFDictionary<CFString, CFBoolean> =
             CFDictionary::from_CFType_pairs(&[(key, value)]);
         unsafe {
-            AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef() as *const std::ffi::c_void);
-            IOHIDRequestAccess(K_IOHID_REQUEST_TYPE_LISTEN_EVENT);
-            CGRequestListenEventAccess();
+            if monitoring {
+                if !input_monitoring_granted() {
+                    IOHIDRequestAccess(K_IOHID_REQUEST_TYPE_LISTEN_EVENT);
+                    CGRequestListenEventAccess();
+                }
+            } else if !accessibility_granted() {
+                AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef() as *const std::ffi::c_void);
+            }
         }
     }
 }
@@ -584,26 +589,19 @@ fn run_macos_hook_loop(app: AppHandle) {
         CGEventType::ScrollWheel,
     ];
 
-    let mut last_reported: Option<bool> = None;
-    let mut prompted = false;
+    let mut last_reported: Option<[bool; 3]> = None;
     let mut report = |trusted: bool| {
-        // Repeat the "missing permission" state so a webview that loads after
-        // the hook thread still shows the notice; report success only once.
-        if trusted && last_reported == Some(true) {
+        // Webviews also read the state at mount. Only notify them on a transition.
+        let state = permission_status();
+        if last_reported == Some(state) {
             return;
         }
-        last_reported = Some(trusted);
+        last_reported = Some(state);
         let _ = app.emit("cat-input-status", InputStatus { trusted });
     };
 
     loop {
         if !accessibility::is_trusted() {
-            if !prompted {
-                prompted = true;
-                // The system prompts must be triggered on the main thread.
-                let prompt_app = app.clone();
-                let _ = prompt_app.run_on_main_thread(accessibility::prompt);
-            }
             report(false);
             std::thread::sleep(Duration::from_secs(3));
             continue;

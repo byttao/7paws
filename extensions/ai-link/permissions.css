@@ -1,15 +1,20 @@
-#permNotice {
+#permissionPrompt {
   position:absolute; z-index:16; left:50%; top:4px; transform:translateX(-50%);
-  max-width:calc(100% - 12px); min-height:28px; padding:4px 12px; cursor:pointer;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  border:1px solid var(--line); border-radius:16px; background:var(--paper); color:var(--ink);
-  box-shadow:0 2px 6px #24180121; font:600 12px/18px system-ui,sans-serif;
+  display:flex; align-items:center; max-width:calc(100% - 12px); padding:2px;
+  border:1px solid var(--line); border-radius:18px; background:var(--paper); color:var(--ink);
+  box-shadow:0 2px 6px #24180121;
 }
-#permNotice.hidden,.access-guide[hidden]{display:none}
-@media (max-height:155px) { #permNotice {display:none} }
-#permNotice:hover,.access-rows button:hover{background:var(--paper-2)}
-#permNotice:active,.access-guide button:active{background:var(--accent-soft)}
-#permNotice:focus-visible,.access-guide button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#permissionPrompt button {cursor:pointer; border:0; color:inherit; background:transparent;
+  font:600 12px/18px system-ui,sans-serif; min-height:26px; min-width:26px; border-radius:14px}
+#permissionPrompt #permNotice {padding:4px 8px;white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#permissionPrompt #dismissPermission {font-size:16px;color:#776f63}
+#permissionPrompt.hidden,.access-guide[hidden],.access-restart[hidden]{display:none}
+@media (max-height:155px) { #permissionPrompt {display:none} }
+#permissionPrompt button:hover,.access-rows button:hover,.access-restart:hover{background:var(--paper-2)}
+#permissionPrompt button:active,.access-guide button:active{background:var(--accent-soft)}
+#permissionPrompt button:focus-visible,.access-guide button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.access-guide .access-restart {margin-top:6px;width:100%;min-height:28px;font-size:12px;background:var(--paper-2);border-radius:8px}
+.access-guide .access-restart:hover {background:var(--accent-soft)}
 .access-head,.access-rows button{display:flex;align-items:center;justify-content:space-between;gap:4px}
 .access-head strong{font-size:13px}
 .access-guide button{font:inherit;cursor:pointer;color:var(--ink)}
