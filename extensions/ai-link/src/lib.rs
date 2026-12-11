@@ -1,4 +1,5 @@
 //! Window-system independent, receive-only Hub client.
+pub mod pairing;
 pub mod queue;
 use rustls::{
     pki_types::{pem::PemObject, CertificateDer},
@@ -24,24 +25,14 @@ use x509_cert::{
 };
 
 #[derive(Deserialize, Serialize, PartialEq, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
+    format_version: u8,
     pub enabled: bool,
-    pub url: String,
-    pub device_id: String,
-    pub token: String,
-    /// A private trust anchor for this profile only. Never add it to the OS keychain.
-    #[serde(
-        default,
-        deserialize_with = "read_ca",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub ca_pem: Option<String>,
-}
-
-// Missing fields keep legacy profiles working. A present but invalid pin
-// must never silently turn into a system-trust profile.
-fn read_ca<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(d).map(Some)
+    address: String,
+    device_id: String,
+    token: String,
+    ca_pem: Option<String>,
 }
 
 impl Config {
@@ -58,13 +49,14 @@ impl Config {
             }
         }
         let bytes = std::fs::read(path).map_err(|_| "invalid")?;
-        serde_json::from_slice::<Self>(&bytes).map_err(|_| "invalid")
+        let config = serde_json::from_slice::<Self>(&bytes).map_err(|_| "invalid")?;
+        config.endpoint()?;
+        Ok(config)
     }
 
     fn connector(&self) -> Result<Option<Connector>, &'static str> {
         let Some(pem) = self.ca_pem.as_deref() else {
-            // Preserve the system trust store for pre-existing profiles.
-            return Ok(None);
+            return Ok(Some(Connector::Plain));
         };
         let pem = pem.trim();
         if !pem.starts_with("-----BEGIN CERTIFICATE-----")
@@ -107,8 +99,8 @@ impl Config {
     }
 
     /// Verify the candidate before committing it. Reuse the authenticated
-    /// stream for an identical import, and return the already-open stream
-    /// when switching profiles so there is no second login or token race.
+    /// stream for an unchanged address, and return the already-open stream
+    /// when switching hosts so there is no second login or token race.
     pub fn pair<T>(
         &self,
         connected: Option<&Config>,
@@ -136,16 +128,23 @@ impl Config {
         Ok(bytes)
     }
 
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    pub fn relocated(&self, input: &str) -> Result<Self, &'static str> {
+        let target = pairing::address(input)?;
+        let mut next = self.clone();
+        next.address = target.to_string();
+        next.enabled = true;
+        next.endpoint()?;
+        Ok(next)
+    }
+
     pub fn endpoint(&self) -> Result<Url, &'static str> {
-        let url = Url::parse(&self.url).map_err(|_| "invalid")?;
-        if !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.path() != "/v1/events"
-            || url.host().is_none()
-            || url.port() == Some(0)
-            || self.device_id.trim().is_empty()
+        let target = pairing::address(&self.address)?;
+        if self.format_version != 1
+            || self.device_id.is_empty()
             || self.device_id.len() > 64
             || !self
                 .device_id
@@ -156,15 +155,12 @@ impl Config {
         {
             return Err("invalid");
         }
-        if self.ca_pem.is_some() && url.scheme() != "wss" {
-            return Err("tls_required");
-        }
-        match (url.scheme(), url.host()) {
-            ("wss", _) => Ok(url),
-            ("ws", Some(Host::Ipv4(a))) if a.is_loopback() => Ok(url),
-            ("ws", Some(Host::Ipv6(a))) if a.is_loopback() => Ok(url),
-            _ => Err("tls_required"),
-        }
+        let scheme = match self.ca_pem.as_deref() {
+            Some(ca) if !ca.trim().is_empty() => "wss",
+            None if target.ip().is_loopback() => "ws",
+            _ => return Err("tls_required"),
+        };
+        Url::parse(&format!("{scheme}://{target}/v1/events")).map_err(|_| "address")
     }
 }
 
@@ -270,8 +266,7 @@ impl Connection {
                     "handshake"
                 }
             })?;
-        let request =
-            json!({"v":1,"type":"hello","device_id":config.device_id,"token":config.token});
+        let request = json!({"v":1,"type":"hello","pair_version":1,"device_id":config.device_id,"token":config.token});
         socket
             .send(Message::text(request.to_string()))
             .map_err(|_| "offline")?;
@@ -340,30 +335,59 @@ mod tests {
     }
     #[test]
     fn strict_endpoint() {
-        let mut config = Config {
-            enabled: true,
-            url: "ws://127.0.0.1:17654/v1/events".into(),
-            device_id: "mac.1".into(),
-            token: "x".repeat(32),
-            ca_pem: None,
-        };
-        assert!(config.endpoint().is_ok());
-        for url in [
-            "ws://192.168.1.1/v1/events",
-            "ws://localhost/v1/events",
-            "http://127.0.0.1/v1/events",
-            "wss://foo:bar@chat/v1/events",
-            "wss://chat/v1/events?secret=bad",
-            "wss://localhost/other",
+        let mut config = test_connection();
+        assert_eq!(
+            config.endpoint().unwrap().as_str(),
+            "ws://127.0.0.1:17654/v1/events"
+        );
+        for address in [
+            "ws://127.0.0.1:17654/v1/events",
+            "127.0.0.2",
+            "localhost",
+            "192.168.1.2:0",
+            "10.1.2.3:65535",
+            "172.32.0.1",
+            "198.51.100.2",
+            "10.1.2.3:80?token=bad",
+            "::1",
+            "192.168.1.2:",
+            "192.168.010.3",
         ] {
-            config.url = url.into();
-            assert!(config.endpoint().is_err());
+            assert!(pairing::address(address).is_err());
         }
-        config.url = "wss://chat.local/v1/events".into();
-        assert!(config.endpoint().is_ok());
+        assert_eq!(pairing::address(" 10.1.2.3 ").unwrap().port(), 17654);
+        assert_eq!(
+            pairing::address("172.31.255.1:65000").unwrap().port(),
+            65000
+        );
+        assert_eq!(config.relocated("10.0.0.1").err(), Some("tls_required"));
+        config.ca_pem = Some("mock CA".into());
+        let moved = config.relocated("192.168.10.1:18000").unwrap();
+        assert_eq!(
+            moved.endpoint().unwrap().as_str(),
+            "wss://192.168.10.1:18000/v1/events"
+        );
+        assert!(
+            config.token == moved.token
+                && config.ca_pem == moved.ca_pem
+                && config.device_id == moved.device_id
+        );
         config.device_id = "other user".into();
         assert!(config.endpoint().is_err());
     }
+
+    #[test]
+    fn connection_state_is_versioned_and_rejects_old_or_remote_unpinned_credentials() {
+        let legacy = json!({"enabled":true,"url":"ws://127.0.0.1:17654/v1/events","device_id":"desk","token":"x".repeat(32)});
+        assert!(serde_json::from_value::<Config>(legacy).is_err());
+        let mut state = test_connection();
+        state.format_version = 2;
+        assert!(state.endpoint().is_err());
+        state.format_version = 1;
+        state.address = "192.168.1.3".into();
+        assert_eq!(state.endpoint().err(), Some("tls_required"));
+    }
+
     #[test]
     fn discard_non_protocol_input() {
         assert!(decode(r#"{"v":1,"type":"command","state":"completed"}"#).is_none());
@@ -469,10 +493,11 @@ mod tests {
         );
     }
 
-    fn test_profile() -> Config {
+    fn test_connection() -> Config {
         Config {
             enabled: true,
-            url: "wss://192.0.2.20:17654/v1/events".into(),
+            format_version: 1,
+            address: "127.0.0.1:17654".into(),
             device_id: "desk".into(),
             token: "x".repeat(32),
             ca_pem: None,
@@ -481,22 +506,20 @@ mod tests {
 
     #[test]
     fn pin_cannot_downgrade_or_extend_system_roots() {
-        let mut cfg = test_profile();
-        assert!(matches!(cfg.connector(), Ok(None)));
-        let mut raw = serde_json::to_value(&cfg).unwrap();
-        raw["ca_pem"] = serde_json::Value::Null;
-        assert!(serde_json::from_value::<Config>(raw).is_err());
+        let mut cfg = test_connection();
+        assert!(matches!(cfg.connector(), Ok(Some(Connector::Plain))));
         for pem in ["", "bad", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----", "-----BEGIN CERTIFICATE-----\nAQ==\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nAQ==\n-----END CERTIFICATE-----"] {
             cfg.ca_pem = Some(pem.to_string());
             assert!(matches!(cfg.connector(), Err("ca_invalid")));
         }
-        cfg.url = "ws://127.0.0.1:17654/v1/events".into();
+        cfg.address = "192.168.10.2".into();
+        cfg.ca_pem = None;
         assert_eq!(cfg.endpoint().err(), Some("tls_required"));
     }
 
     #[test]
-    fn failed_pairing_never_persists_and_active_profiles_do_not_relogin() {
-        let current = test_profile();
+    fn failed_pairing_never_persists_and_active_connections_do_not_relogin() {
+        let current = test_connection();
         let mut next = current.clone();
         next.token = "y".repeat(32);
         let result = next.pair::<()>(

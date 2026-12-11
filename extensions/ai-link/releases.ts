@@ -1,5 +1,5 @@
 // Isolate the fork's release stream from upstream v* tags and native-only builds.
-export const revision = 4;
+export const revision = 5;
 const enhanced = /^ai-v(\d+\.\d+\.\d+-ai\.(\d+))$/;
 export function parts(value: string): number[] {
   return value.replace(/^v/i, "").split(/\.|-ai\./).map((part) => Number(part) || 0);

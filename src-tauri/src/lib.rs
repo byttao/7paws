@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 mod ai_link;
+pub use ai_link::manage_connection;
 mod cats;
 mod config;
 mod input_hook;
@@ -1319,7 +1320,7 @@ fn run_inner(_restarting: bool) {
             ai_link::bubble_timing,
             reminder::expire_local_reminder,
             ai_link::ai_link_status,
-            ai_link::ai_link_configure,
+            ai_link::ai_link_change,
             reminder::show_reminder_bubble,
             reminder::get_reminder_text,
             reminder::show_reminder_bubble_ready,

@@ -7,3 +7,16 @@
 @media (prefers-reduced-motion: reduce) {
   .ai-link :is(button, input), .ai-link input::after { transition: none; }
 }
+.ai-link [hidden] { display: none !important; }
+.ai-link form { margin: 0; display: grid; gap: 8px; }
+.ai-link .ai-field { display: grid; gap: 4px; font-size: 12px; }
+.ai-link .ai-field input {
+  width: 100%; min-width: 0; height: 28px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: var(--ink); padding: 4px 8px; font-size: 13px;
+  font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text;
+}
+.ai-link .ai-actions { display: flex; gap: 4px; }
+.ai-link .ai-actions .btn { padding: 6px 4px; font-size: 11px; }
+.ai-link .ai-actions .btn:disabled { opacity: 0.55; cursor: default; }
+.ai-link .ai-actions .btn:not(.ghost):enabled { background: var(--accent-soft); }
+.ai-link .ai-actions .btn:not(.ghost):enabled:hover { background: var(--accent); }
