@@ -1,0 +1,63 @@
+# 7paws 任务通知
+
+此扩展给 Tauri 版本的 7paws 增加只读气泡。没有配对文件时不联网。猫咪退出后不会影响 Hub 或其他电脑。
+
+## 配对
+
+1. 在主机的 Hub 为每台设备生成单独的配对文件。通过安全渠道交给对应设备，不要把配对文件提交到 Git 或聊天中。
+2. 在增强版 7paws 中右键小猫，找到「AI 任务通知」，选择「导入配对文件并连接」。确认显示「已连接 · 只接收通知」。
+3. 从 Hub 发送一条测试通知。「接收通知」开关可暂停连接。彻底撤销访问时，请在 Hub 撤销设备凭据。
+
+设置窗只显示状态。导入会替换该用户之前的连接配置，并将令牌保存到本机独立 JSON 文件中。macOS 文件路径为 `~/Library/Application Support/7paws/ai-link.json`，仅当前用户可读写。Windows 文件位于 `%APPDATA%\7paws\ai-link.json`，使用当前用户的目录权限。程序启动时也会从此位置加载配置。直接编辑文件后，请重启 7paws。
+
+配对 JSON 包含 `enabled`、`url`、`device_id` 和 `token`。同机测试地址为 `ws://127.0.0.1:17654/v1/events`。其他电脑需使用 `wss://主机名:端口/v1/events`，主机名必须匹配证书，且客户端系统须信任签发机构。地址中禁止携带凭据、查询参数和片段。设备标识允许 1 至 64 个 ASCII 字母、数字、点、下划线或连字符，令牌为 32 至 512 个可见 ASCII 字符。
+
+## 展示与隐私
+
+- WebSocket 只发送首次认证和保活帧。没有聊天输入、执行命令或远程审批功能。
+- 仅处理版本 1 的已知事件。摘要作为纯文字显示，最多 100 个字符，不朗读，不保留消息历史。是否允许发送摘要由 Hub 控制。
+- 同一回合只保留最新状态。最近 512 个事件 ID 用于去重，排队上限为 32 条。等待授权、等待回答的提醒优先，直到同一回合收到处理或结束信号。并发等待轮流展示。
+- 中断只撤下对应回合的气泡。连接断开会清空会话提醒。断线后重连间隔逐步延长至 30 秒，认证失败后每 30 秒重试。定时提醒保留原有的 10 秒显示时间。
+- 小猫隐藏时不会强制显示。配对文件含密钥，泄露时请在 Hub 撤销并重新配对。端口和证书由主机配置，客户端不开放监听端口。
+
+## 验证与维护
+
+在仓库根目录运行
+
+```sh
+cargo test --locked --manifest-path extensions/ai-link/Cargo.toml
+cargo clippy --locked --manifest-path extensions/ai-link/Cargo.toml --all-targets -- -D warnings
+npm run build
+cargo check --locked --manifest-path src-tauri/Cargo.toml
+```
+
+只在合成数据环境运行端到端示例。以下命令认证后输出 READY，随后将两条测试事件的来源、状态和摘要打印到终端。超时时间为 40 秒。
+
+```sh
+cargo run --locked --manifest-path extensions/ai-link/Cargo.toml --example smoke -- /path/to/test-profile.json 2
+```
+
+`src/lib.rs` 管理协议、端点验证、鉴权和心跳，`src/queue.rs` 管理并发队列。这两部分不依赖 Tauri。Tauri 生命周期、重连和配置写入位于 `src-tauri/src/ai_link.rs`。前端入口是 `settings.ts` 和 `bubble.ts`，接入原设置面板及提醒窗口。原生版需另接生命周期和绘制接口。
+
+## 跟进上游
+
+保留 main 与上游同步，增强版从 enhanced 构建。先用以下只读比较预判冲突。merge-tree 只创建 Git 对象，不改动工作区。
+
+```sh
+git fetch upstream main
+git log --oneline main..upstream/main
+git merge-tree --write-tree enhanced upstream/main
+```
+
+更新时先把 main 快进到已审核的上游提交。基于 enhanced 建立新的 sync/upstream-* 分支，再合并上游、解决冲突。不要强推增强分支。针对合并后的分支执行 AI Link compatibility 工作流和真机冒烟测试，检查连接、重连、双会话等待、普通提醒、鼠标穿透和上游渲染，再通过 PR 合入 enhanced。工作流手动运行时会额外检查与当前上游的可合并性，不自动发布。
+
+使用锁定的前端依赖，增强版打包命令如下。
+
+```sh
+npm ci --ignore-scripts --replace-registry-host=always --registry=https://registry.npmjs.org
+npm run tauri -- build --config extensions/ai-link/tauri.ai.json --bundles app
+```
+
+Windows 把最后一个参数换成 nsis。macOS 的增强版有独立应用标识，仍与原版共用猫咪外观配置。建议切换前从菜单栏退出原版。请勿同时运行两份全局键鼠监听程序。
+
+检查更新仅在用户点击时访问 byttao/7paws 的正式 Release，接受 ai-v0.6.0-ai.1 格式的增强版标签。基础版本源自上游，修订号在 releases.ts 中维护。增强版使用 ai-v 前缀，避免触发上游 v* 发布任务。Native 版本尚未启用此逻辑。

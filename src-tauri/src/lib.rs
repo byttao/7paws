@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 
+mod ai_link;
 mod cats;
 mod config;
 mod input_hook;
@@ -190,6 +191,9 @@ pub(crate) fn main_window_is_visible(app: &AppHandle) -> bool {
 }
 
 pub(crate) fn set_main_window_visible(app: &AppHandle, visible: bool) {
+    if !visible {
+        reminder::close_reminder_bubble(app.clone());
+    }
     #[cfg(all(windows, feature = "win7"))]
     {
         let _ = app;
@@ -901,13 +905,13 @@ fn open_release_page() {
     #[cfg(windows)]
     {
         let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", "https://github.com/7wdn/7paws/releases/latest"])
+            .args(["/C", "start", "", "https://github.com/byttao/7paws/releases"])
             .spawn();
     }
     #[cfg(target_os = "macos")]
     {
         let _ = std::process::Command::new("open")
-            .arg("https://github.com/7wdn/7paws/releases/latest")
+            .arg("https://github.com/byttao/7paws/releases")
             .spawn();
     }
 }
@@ -1278,6 +1282,7 @@ fn run_inner(_restarting: bool) {
                 win7::debug_log("setup:main_window_missing");
             }
 
+            ai_link::start(handle.clone());
             tray::setup_tray(&handle, settings_setup.clone())?;
             input_hook::start_global_hooks(handle.clone(), settings_setup.clone());
             #[cfg(windows)]
@@ -1297,6 +1302,8 @@ fn run_inner(_restarting: bool) {
             get_settings,
             update_settings,
             open_settings,
+            ai_link::ai_link_status,
+            ai_link::ai_link_configure,
             reminder::show_reminder_bubble,
             reminder::get_reminder_text,
             reminder::show_reminder_bubble_ready,

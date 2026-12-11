@@ -1,0 +1,39 @@
+name: AI Link compatibility
+on:
+  push:
+    branches: [enhanced, feature/ai-link, 'sync/upstream-*']
+  pull_request:
+    branches: [enhanced]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check merge with upstream without changing branches
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          git fetch --no-tags https://github.com/7wdn/7paws.git refs/heads/main
+          git merge-tree --write-tree HEAD FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci --ignore-scripts --replace-registry-host=always --registry=https://registry.npmjs.org
+      - run: npm run build
+      - run: cargo test --locked --manifest-path extensions/ai-link/Cargo.toml
+      - run: cargo check --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run tauri -- build --no-bundle --config extensions/ai-link/tauri.ai.json

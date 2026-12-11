@@ -1,4 +1,6 @@
+import { revision, isNewerVersion, fetchLatestVersion } from "../extensions/ai-link/releases";
 import "./style.css";
+import "../extensions/ai-link/settings";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -331,51 +333,6 @@ function showUpdatePopup(message: string, hasUpdate: boolean) {
   if (!hasUpdate) {
     updateTimer = window.setTimeout(closeUpdatePopup, 4000);
   }
-}
-
-function parseVersion(value: string): number[] {
-  return value
-    .replace(/^v/i, "")
-    .split("-")[0]
-    .split(".")
-    .map((part) => parseInt(part, 10) || 0);
-}
-
-function isNewerVersion(remote: string, current: string): boolean {
-  const a = parseVersion(remote);
-  const b = parseVersion(current);
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-  }
-  return false;
-}
-
-// User-initiated only: no telemetry. jsDelivr mirrors the repo tags with CORS
-// and no API quota; the GitHub releases API is only a fallback (it rate-limits
-// unauthenticated callers, which shared IPs hit quickly).
-async function fetchLatestVersion(signal: AbortSignal): Promise<string | null> {
-  try {
-    const response = await fetch("https://data.jsdelivr.com/v1/packages/gh/7wdn/7paws", { signal });
-    if (response.ok) {
-      const data = (await response.json()) as { versions?: { version?: string }[] };
-      let latest = "";
-      for (const entry of data.versions ?? []) {
-        const version = String(entry.version ?? "").trim();
-        if (version && (!latest || isNewerVersion(version, latest))) latest = version;
-      }
-      if (latest) return latest.startsWith("v") ? latest : `v${latest}`;
-    }
-  } catch {
-    // Fall through to the releases API.
-  }
-  const response = await fetch("https://api.github.com/repos/7wdn/7paws/releases/latest", {
-    signal,
-    headers: { Accept: "application/vnd.github+json" },
-  });
-  if (!response.ok) return null;
-  const release = (await response.json()) as { tag_name?: string };
-  const tag = String(release.tag_name ?? "").trim();
-  return tag || null;
 }
 
 function updateErrorMessage(error: unknown): string {
@@ -970,7 +927,7 @@ async function refresh() {
       // Keep the default command.
     }
     try {
-      appVersion = await invoke<string>("get_app_version");
+      appVersion = (await invoke<string>("get_app_version")).split("-ai.")[0] + "-ai." + revision;
     } catch {
       appVersion = "dev";
     }
@@ -1176,7 +1133,7 @@ function bindControls() {
     if (isTauri) {
       void invoke("open_release_page");
     } else {
-      window.open("https://github.com/7wdn/7paws/releases/latest", "_blank");
+      window.open("https://github.com/byttao/7paws/releases", "_blank");
     }
   });
 

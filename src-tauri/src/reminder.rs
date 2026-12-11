@@ -11,8 +11,13 @@ static CREATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[tauri::command]
 pub(crate) fn show_reminder_bubble(app: AppHandle, text: String) {
+    crate::ai_link::local_reminder(&app);
+    present(&app, text);
+}
+
+pub(crate) fn present(app: &AppHandle, text: String) {
     let text: String = text.trim().chars().take(120).collect();
-    if text.is_empty() || !crate::main_window_is_visible(&app) {
+    if text.is_empty() || !crate::main_window_is_visible(app) {
         return;
     }
     if let Ok(mut latest) = LATEST_TEXT.lock() {
@@ -23,6 +28,7 @@ pub(crate) fn show_reminder_bubble(app: AppHandle, text: String) {
         let _ = win.show();
         return;
     }
+    let app = app.clone();
     std::thread::spawn(move || {
         let Ok(_guard) = CREATE_LOCK.try_lock() else {
             return;
@@ -38,6 +44,12 @@ pub(crate) fn get_reminder_text() -> Option<String> {
 
 #[tauri::command]
 pub(crate) fn show_reminder_bubble_ready(app: AppHandle, height: f64) {
+    if !crate::main_window_is_visible(&app)
+        || LATEST_TEXT.lock().map_or(true, |text| text.is_none())
+    {
+        close_reminder_bubble(app);
+        return;
+    }
     let Some(win) = app.get_webview_window("reminder") else {
         return;
     };
@@ -66,6 +78,9 @@ pub(crate) fn show_reminder_bubble_ready(app: AppHandle, height: f64) {
 
 #[tauri::command]
 pub(crate) fn close_reminder_bubble(app: AppHandle) {
+    if let Ok(mut latest) = LATEST_TEXT.lock() {
+        *latest = None;
+    }
     if let Some(win) = app.get_webview_window("reminder") {
         let _ = win.destroy();
     }

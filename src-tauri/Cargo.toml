@@ -24,6 +24,7 @@ cc = { version = "1", optional = true }
 oldwin = { version = "=0.2.1", default-features = false, features = ["win7", "yy-thunks", "vc-ltl5", "hidden-build-warning"], optional = true }
 
 [dependencies]
+sevenpaws-ai-link = { path = "../extensions/ai-link" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

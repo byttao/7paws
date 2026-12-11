@@ -1,4 +1,5 @@
 import "./style.css";
+import { paint } from "../extensions/ai-link/bubble";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { resolveLanguage, setLanguage, t } from "./i18n";
@@ -15,7 +16,7 @@ function applyLanguage() {
 }
 
 function render(text: string) {
-  textEl.textContent = text;
+  paint(textEl, text);
   // Layout is synchronous here, so it also works before the window is shown.
   const height = Math.ceil(card.offsetHeight);
   if (isTauri) {
@@ -33,9 +34,13 @@ async function boot() {
     render(new URLSearchParams(location.search).get("text") ?? t("reminder.demoText"));
     return;
   }
+  let updated = false;
+  await listen<string>("reminder-bubble", (ev) => {
+    updated = true;
+    render(ev.payload);
+  });
   const text = await invoke<string | null>("get_reminder_text").catch(() => null);
-  render(text ?? "");
-  await listen<string>("reminder-bubble", (ev) => render(ev.payload));
+  if (!updated) render(text ?? "");
 }
 
 void boot();
