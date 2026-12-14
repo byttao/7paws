@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sevenpaws_ai_link::{
     pairing,
     queue::{Alerts, BubbleTiming, Change},
-    Config, Connection,
+    Config, Connection, Event,
 };
 use std::{
     fs::{self, OpenOptions},
@@ -112,11 +112,7 @@ fn run(
         } else {
             return;
         };
-        match change {
-            Change::Show(event) => reminder::present(&app, event.bubble(), None),
-            Change::Hide => reminder::close_reminder_bubble(app.clone()),
-            Change::None => {}
-        }
+        display(&app, change);
     };
     let mut current = Config::load(&path());
     let mut live: Option<Connection> = None;
@@ -127,7 +123,10 @@ fn run(
                 Ok(event) => pump(false, event),
                 Err(error) => {
                     live = None;
-                    pump(true, None);
+                    if let Ok(mut alerts) = queue.lock() {
+                        alerts.disconnected();
+                    }
+                    pump(false, None);
                     set(error, current.as_ref().ok());
                 }
             }
@@ -226,6 +225,41 @@ pub(crate) fn local_reminder(app: &AppHandle) -> u64 {
         }
     }
     BubbleTiming::default().reminder
+}
+
+fn display_attention(app: &AppHandle, events: Vec<Event>) {
+    let cards = events.into_iter().map(|event| (event.bubble(), event.id)).collect();
+    reminder::present_attention(app, cards);
+}
+
+fn display(app: &AppHandle, change: Change) {
+    match change {
+        Change::Show(event) => reminder::present(app, event.bubble(), None),
+        Change::ShowAttention(events) => display_attention(app, events),
+        Change::Hide => reminder::close_reminder_bubble(app.clone()),
+        Change::None => {}
+    }
+}
+
+pub(crate) fn acknowledge(app: &AppHandle, event_id: &str) -> bool {
+    let Some(link) = app.try_state::<Link>() else { return false };
+    let Ok(mut queue) = link.queue.lock() else { return false };
+    if !queue.acknowledge(event_id) {
+        return false;
+    }
+    let change = queue.advance(Instant::now());
+    drop(queue);
+    display(app, change);
+    true
+}
+
+pub(crate) fn restore_attention(app: &AppHandle) {
+    let events = app.try_state::<Link>().and_then(|link| {
+        Some(link.queue.lock().ok()?.attention().to_vec())
+    });
+    if let Some(events) = events.filter(|events| !events.is_empty()) {
+        display_attention(app, events);
+    }
 }
 
 fn timing_path() -> PathBuf {

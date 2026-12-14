@@ -211,6 +211,9 @@ pub(crate) fn set_main_window_visible(app: &AppHandle, visible: bool) {
             }
         }
     }
+    if visible {
+        ai_link::restore_attention(app);
+    }
 }
 
 fn resize_anchored_bottom_center(
@@ -1319,6 +1322,7 @@ fn run_inner(_restarting: bool) {
             mac_permissions::open_input_permission,
             ai_link::bubble_timing,
             reminder::expire_local_reminder,
+            reminder::acknowledge_attention,
             ai_link::ai_link_status,
             ai_link::ai_link_change,
             reminder::show_reminder_bubble,

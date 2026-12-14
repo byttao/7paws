@@ -1,5 +1,5 @@
 // Render plain text only. A server may also send a single legacy notification line.
-const labels = /^(Codex|DSH|Hub) · (执行中|等待授权|等待回答|本轮已结束|执行失败)$/;
+const labels = /^(Codex|DSH|Hub) · (执行中|等待授权|等待回答|本轮已结束(?: · 待处理)?|执行失败)$/;
 const duration = /^(?:不到1秒|(?:\d+小时)?(?:\d+分)?\d+秒)$/;
 
 function line(parent: HTMLElement, value: string, style: string) {
@@ -15,14 +15,14 @@ function clamp(lines: number) {
     ";-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;";
 }
 
-export function paint(textEl: HTMLElement, text: string) {
+export function paint(textEl: HTMLElement, text: string, needsAttention = false) {
   const [header, ...body] = text.split("\n");
   const match = labels.exec(header);
   if (!match) {
     textEl.textContent = text;
     return;
   }
-  const color = match[2].startsWith("等待") ? "#975618" : match[2] === "执行失败" ? "#a4392f"
+  const color = needsAttention || match[2].startsWith("等待") ? "#975618" : match[2] === "执行失败" ? "#a4392f"
     : match[2] === "执行中" ? "#365f95" : "#2c705b";
   textEl.replaceChildren();
   const top = line(textEl, "", "display:flex;align-items:center;justify-content:space-between;gap:4px;line-height:18px");
@@ -50,6 +50,6 @@ export function paint(textEl: HTMLElement, text: string) {
     if (detailed) message = message.replace(/^摘要 /, "");
     const divider = thread || project ? "border-top:1px solid var(--line);padding-top:5px;" : "";
     const summary = line(textEl, "", "display:block;margin-top:6px;" + divider);
-    line(summary, message, clamp(detailed ? 5 : 8) + "font-size:12px;line-height:18px");
+    line(summary, message, clamp(needsAttention ? 3 : detailed ? 5 : 8) + "font-size:12px;line-height:18px");
   }
 }

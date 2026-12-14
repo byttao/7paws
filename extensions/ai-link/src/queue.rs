@@ -1,4 +1,4 @@
-//! Coalesce a single turn, retain concurrent tasks, and serialize one bubble at a time.
+//! Coalesce routine notifications and retain each completion that needs confirmation.
 use super::{Event, Source, State};
 use std::{
     collections::VecDeque,
@@ -24,7 +24,11 @@ impl Event {
     }
 
     fn waiting(&self) -> bool {
-        self.priority() == 3
+        matches!(self.state, State::WaitingApproval | State::WaitingQuestion)
+    }
+
+    pub fn requires_confirmation(&self) -> bool {
+        self.needs_attention && self.state == State::Completed && self.source != Source::Hub
     }
 
     pub fn bubble(&self) -> String {
@@ -37,6 +41,7 @@ impl Event {
             State::Working => "执行中",
             State::WaitingApproval => "等待授权",
             State::WaitingQuestion => "等待回答",
+            State::Completed if self.requires_confirmation() => "本轮已结束 · 待处理",
             State::Completed => "本轮已结束",
             State::Failed => "执行失败",
             State::Interrupted => "已中断",
@@ -78,6 +83,8 @@ pub struct Alerts {
     seen: VecDeque<String>,
     pending: VecDeque<Event>,
     active: Option<(Event, Instant)>,
+    attention: Vec<Event>,
+    attention_changed: bool,
     local_until: Option<Instant>,
     hide: bool,
     duration: BubbleTiming,
@@ -85,6 +92,7 @@ pub struct Alerts {
 
 pub enum Change {
     Show(Event),
+    ShowAttention(Vec<Event>),
     Hide,
     None,
 }
@@ -117,7 +125,9 @@ impl Alerts {
     }
 
     pub fn observe(&mut self, event: Event) {
-        if self.seen.contains(&event.id) {
+        if self.seen.contains(&event.id)
+            || self.attention.iter().any(|pinned| pinned.id == event.id)
+        {
             return;
         }
         if self.seen.len() == 512 {
@@ -140,6 +150,7 @@ impl Alerts {
                 .iter()
                 .map(|(e, _)| e)
                 .chain(self.pending.iter())
+                .chain(self.attention.iter())
                 .any(|e| e.same_turn(&event) && e.state != State::Working)
         {
             return;
@@ -157,7 +168,15 @@ impl Alerts {
                 }
             }
         }
-        if !dismiss {
+        if event.requires_confirmation() {
+            if let Some((previous, _)) = self.active.take() {
+                if previous.state != State::Working {
+                    self.admit(previous);
+                }
+            }
+            self.attention.push(event);
+            self.attention_changed = true;
+        } else if !dismiss {
             self.admit(event);
         }
     }
@@ -173,16 +192,42 @@ impl Alerts {
         self.local_until = Some(now + Duration::from_millis(self.duration.reminder * 1000 + 200));
     }
 
-    pub fn clear(&mut self) {
+    pub fn attention(&self) -> &[Event] {
+        &self.attention
+    }
+
+    pub fn acknowledge(&mut self, id: &str) -> bool {
+        let Some(index) = self.attention.iter().position(|event| event.id == id) else {
+            return false;
+        };
+        self.attention.remove(index);
+        self.attention_changed = true;
+        self.hide = self.attention.is_empty();
+        true
+    }
+
+    pub fn disconnected(&mut self) {
         self.pending.clear();
         self.hide |= self.active.take().is_some();
     }
 
+    pub fn clear(&mut self) {
+        self.pending.clear();
+        self.hide |= self.active.take().is_some() || !self.attention.is_empty();
+        self.attention.clear();
+        self.attention_changed = false;
+    }
+
     pub fn advance(&mut self, now: Instant) -> Change {
-        if self.local_until.is_some_and(|until| now < until) {
-            return Change::None;
+        let local_visible = self.local_until.is_some_and(|until| now < until);
+        if std::mem::take(&mut self.attention_changed) {
+            if !self.attention.is_empty() || local_visible {
+                self.hide = false;
+                return Change::ShowAttention(self.attention.clone());
+            }
         }
-        if self.active.as_ref().is_some_and(|(_, until)| now < *until) {
+        if local_visible || !self.attention.is_empty()
+            || self.active.as_ref().is_some_and(|(_, until)| now < *until) {
             return Change::None;
         }
         if let Some((previous, _)) = self.active.take() {

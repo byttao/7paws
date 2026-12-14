@@ -196,6 +196,8 @@ pub struct Event {
     pub state: State,
     #[serde(default)]
     pub summary: String,
+    #[serde(default)]
+    pub needs_attention: bool,
     pub ts: u64,
 }
 
@@ -330,6 +332,7 @@ mod tests {
             turn_id: turn.into(),
             state,
             summary: String::new(),
+            needs_attention: false,
             ts: 1,
         }
     }
@@ -491,6 +494,29 @@ mod tests {
         assert!(
             matches!(q.advance(now + Duration::from_secs(14)), Change::Show(event) if event.id=="wait")
         );
+    }
+
+    #[test]
+    fn attention_stacks_survive_disconnect_and_each_card_can_be_acknowledged() {
+        let mut q = Alerts::default();
+        let now = Instant::now();
+        for (id, turn) in [("first", "a"), ("second", "b")] {
+            let mut flagged = e(id, turn, State::Completed);
+            flagged.needs_attention = true;
+            q.observe(flagged);
+        }
+        assert!(matches!(q.advance(now), Change::ShowAttention(events)
+            if events.iter().map(|e| e.id.as_str()).eq(["first", "second"])));
+        q.observe(e("ordinary", "c", State::Completed));
+        q.observe(e("late-interrupt", "a", State::Interrupted));
+        assert!(matches!(q.advance(now + Duration::from_secs(120)), Change::None));
+        q.disconnected();
+        assert!(q.acknowledge("second"));
+        assert!(matches!(q.advance(now), Change::ShowAttention(events)
+            if events.len()==1 && events[0].id=="first"));
+        assert!(!q.acknowledge("second"));
+        assert!(q.acknowledge("first"));
+        assert!(matches!(q.advance(now), Change::Hide));
     }
 
     fn test_connection() -> Config {

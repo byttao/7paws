@@ -52,13 +52,23 @@ body.reminder-body {
   background: transparent;
 }
 
-body.reminder-body {
-  margin: 0;
+.reminder-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 100vh;
   padding: 12px 12px 20px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.reminder-stack::-webkit-scrollbar {
+  display: none;
 }
 
 .reminder-card {
   position: relative;
+  flex: none;
   width: 224px;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -87,6 +97,34 @@ body.reminder-body {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.reminder-ack {
+  min-height: 28px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reminder-ack:hover,
+.reminder-ack:active {
+  background: var(--line);
+}
+
+.reminder-ack:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.reminder-ack:disabled {
+  opacity: 0.62;
+  cursor: default;
 }
 
 .capture-dot {

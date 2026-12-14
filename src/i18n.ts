@@ -3,6 +3,7 @@ export type Language = "en" | "zh-CN" | "zh-TW";
 const en = {
   "app.settingsTitle": "7paws Settings",
   "app.reminderTitle": "7paws Reminder",
+  "reminder.acknowledge": "Mark as seen",
 
   "menu.checkUpdates": "Check for updates",
   "menu.githubRepo": "GitHub repository",
@@ -156,6 +157,7 @@ export type MessageKey = keyof typeof en;
 const zhCN: Record<MessageKey, string> = {
   "app.settingsTitle": "7paws 设置",
   "app.reminderTitle": "7paws 提醒",
+  "reminder.acknowledge": "已查看",
 
   "menu.checkUpdates": "检查更新",
   "menu.githubRepo": "GitHub 仓库",
@@ -307,6 +309,7 @@ const zhCN: Record<MessageKey, string> = {
 const zhTW: Record<MessageKey, string> = {
   "app.settingsTitle": "7paws 設定",
   "app.reminderTitle": "7paws 提醒",
+  "reminder.acknowledge": "已查看",
 
   "menu.checkUpdates": "檢查更新",
   "menu.githubRepo": "GitHub 儲存庫",

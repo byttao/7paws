@@ -6,9 +6,13 @@
     <title>7paws</title>
   </head>
   <body class="reminder-body">
-    <div class="reminder-card" role="status" aria-live="polite">
-      <p id="reminderText" class="reminder-text"></p>
-    </div>
+    <div class="reminder-stack"></div>
+    <template id="reminderCard">
+      <div class="reminder-card">
+        <p class="reminder-text" role="status" aria-live="polite"></p>
+        <button type="button" class="reminder-ack" hidden></button>
+      </div>
+    </template>
     <script type="module" src="/src/reminderBubble.ts"></script>
   </body>
 </html>
