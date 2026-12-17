@@ -46,6 +46,7 @@
 - [Project structure](#project-structure)
 - [Browser preview](#browser-preview)
 - [Privacy and security](#privacy-and-security)
+- [Diagnostic logs](#diagnostic-logs)
 - [Current scope](#current-scope)
 - [Releasing](#releasing)
 - [Contributors](#contributors)
@@ -399,6 +400,14 @@ The browser preview has no Tauri global hooks or native windows: keyboard and mo
 - Privacy mode only sends left/right hand hints and never shows specific keys.
 - Settings are written to local files only; there are no accounts, telemetry or analytics. The only network access is the GitHub Releases API when the user clicks "Check for updates" in the settings window: it reads the latest version number only, sends no local data, and never checks automatically.
 - Config paths: `%APPDATA%\7paws\settings.json` on Windows, `~/Library/Application Support/7paws/settings.json` on macOS.
+
+## Diagnostic logs
+
+Starting with `0.6.0-ai.7`, 7paws writes startup, version, a small settings summary, AI connection state, input-hook state and panic details to a local log. It does not record keystrokes, notification content, pairing codes or connection tokens.
+
+- Windows: `%APPDATA%\7paws\logs\7paws.log`
+- macOS: `~/Library/Application Support/7paws/logs/7paws.log`
+- The current file rotates at 1 MiB, keeping `7paws.log.1` through `7paws.log.3`. Timestamps are UTC.
 
 ## Current scope
 

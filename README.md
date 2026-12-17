@@ -58,6 +58,7 @@
 - [项目结构](#项目结构)
 - [浏览器预览](#浏览器预览)
 - [隐私与安全](#隐私与安全)
+- [运行日志](#运行日志)
 - [当前范围](#当前范围)
 - [发布](#发布)
 - [贡献者](#贡献者)
@@ -411,6 +412,14 @@ pnpm dev
 - 隐私模式只发送左右手动作提示，不显示具体按键。
 - 设置只写入本地文件；没有账号、遥测或分析。唯一的联网行为是用户在设置窗口点击「检查更新」时访问 GitHub Releases API：只读取最新版本号，不发送任何本地数据，也不自动检查。
 - 配置路径：Windows 为 `%APPDATA%\7paws\settings.json`，macOS 为 `~/Library/Application Support/7paws/settings.json`。
+
+## 运行日志
+
+从 `0.6.0-ai.7` 起，应用把启动、版本、设置摘要、AI 连接状态、输入钩子状态和 panic 信息写入本地日志；不记录按键、通知正文、配对码或连接令牌。
+
+- Windows：`%APPDATA%\7paws\logs\7paws.log`
+- macOS：`~/Library/Application Support/7paws/logs/7paws.log`
+- 单个文件达到 1 MiB 后轮换，保留 `7paws.log.1` 至 `7paws.log.3`；时间戳为 UTC。
 
 ## 当前范围
 

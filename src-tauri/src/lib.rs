@@ -6,6 +6,7 @@ mod cats;
 mod config;
 mod input_hook;
 mod keymap;
+mod logging;
 mod mac_permissions;
 #[cfg(target_os = "macos")]
 mod keymap_macos;
@@ -117,6 +118,7 @@ fn acquire_single_instance(retry_until_available: bool) -> Option<SingleInstance
         }
         let handle: HANDLE = unsafe { CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
         if handle.is_null() {
+            logging::error("single-instance mutex creation failed");
             eprintln!("failed to create the 7paws single-instance mutex");
             return None;
         }
@@ -786,7 +788,10 @@ fn show_settings_window_blocking(app: &AppHandle) {
     .build();
     match built {
         Ok(win) => show_and_place_settings_window(app, &win),
-        Err(e) => eprintln!("failed to open settings window: {e}"),
+        Err(e) => {
+            logging::error(format!("failed to open settings window: {e}"));
+            eprintln!("failed to open settings window: {e}");
+        }
     }
 }
 
@@ -1026,6 +1031,7 @@ fn win7_set_over_head(over: bool) {
 
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    logging::info("quit requested");
     #[cfg(all(windows, feature = "win7"))]
     win7::shutdown();
     app.exit(0);
@@ -1193,8 +1199,24 @@ pub fn run_after_restart() {
 }
 
 fn run_inner(_restarting: bool) {
+    logging::init();
+    logging::install_panic_hook();
+    logging::info(format!(
+        "startup package={} pid={} os={} arch={} debug={} restarting={}",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id(),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        cfg!(debug_assertions),
+        _restarting
+    ));
+    if let Some(path) = logging::path() {
+        logging::info(format!("log file: {}", path.display()));
+    }
+
     #[cfg(windows)]
     let Some(_single_instance_guard) = acquire_single_instance(_restarting) else {
+        logging::warn("single-instance: another instance is already running");
         return;
     };
 
@@ -1204,6 +1226,7 @@ fn run_inner(_restarting: bool) {
     let mut initial = load_settings();
     #[cfg(windows)]
     if windows_zorder::request_elevated_startup(initial.run_as_admin) {
+        logging::info("startup: requesting elevated restart");
         std::process::exit(0);
     }
     let custom_cats = Arc::new(Mutex::new(cats::load_custom_cats()));
@@ -1214,6 +1237,7 @@ fn run_inner(_restarting: bool) {
             .iter()
             .any(|c| c.id == initial.coat)
     {
+        logging::warn("settings: unknown coat reset");
         initial.coat = "tuxedo".to_string();
         save_settings(&initial);
     }
@@ -1227,7 +1251,7 @@ fn run_inner(_restarting: bool) {
     let drag_setup = dragging.clone();
     let regions_setup = hit_regions.clone();
 
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
         .manage(AppState {
             settings: settings.clone(),
             custom_cats: custom_cats.clone(),
@@ -1236,6 +1260,11 @@ fn run_inner(_restarting: bool) {
             settings_modal_until,
         })
         .setup(move |app| {
+            logging::info(format!(
+                "setup: begin version={} identifier={}",
+                app.package_info().version,
+                app.config().identifier
+            ));
             #[cfg(target_os = "macos")]
             {
                 // Tray-only pet: no Dock icon, no app menu bar.
@@ -1246,6 +1275,19 @@ fn run_inner(_restarting: bool) {
 
             let handle = app.handle().clone();
             let s = settings_setup.lock().unwrap().clone();
+            logging::info(format!(
+                "settings: layout={} scale={} opacity={} always_on_top={} click_through_locked={} \
+                 reminder_enabled={} reminder_text_enabled={} mcp_enabled={} language={}",
+                s.keyboard_layout,
+                s.scale,
+                s.opacity,
+                s.always_on_top,
+                s.click_through_locked,
+                s.reminder_enabled,
+                s.reminder_text_enabled,
+                s.mcp_enabled,
+                s.language
+            ));
 
             // A side-by-side AI build must not take over the original pet's login item.
             if s.autostart
@@ -1273,12 +1315,17 @@ fn run_inner(_restarting: bool) {
                 } else {
                     bottom_right_position(&handle, &s.keyboard_layout, s.scale, sf)
                 };
+                logging::info(format!(
+                    "window: logical={}x{} physical={}x{} scale_factor={} position={},{}",
+                    w, h, pw, ph, sf, pos.x, pos.y
+                ));
                 #[cfg(not(all(windows, feature = "win7")))]
                 let _ = win.set_position(pos);
                 #[cfg(all(windows, feature = "win7"))]
                 {
                     if !win7::init(handle.clone(), pos.x, pos.y, pw as u32, ph as u32, s.always_on_top) {
                         win7::debug_log("setup:presenter_init_failed");
+                        logging::error("failed to create the Windows 7 layered presenter");
                         eprintln!("failed to create the Windows 7 layered presenter");
                     }
                     let _ = win.set_position(PhysicalPosition::new(-30000, -30000));
@@ -1310,6 +1357,11 @@ fn run_inner(_restarting: bool) {
             );
             start_position_watcher(handle.clone(), settings_setup.clone());
             start_storage_watcher(handle.clone(), settings_setup.clone(), cats_setup.clone());
+            logging::info(format!(
+                "setup: ready version={} identifier={}",
+                app.package_info().version,
+                app.config().identifier
+            ));
 
             Ok(())
         })
@@ -1352,8 +1404,12 @@ fn run_inner(_restarting: bool) {
             win7_set_over_head,
             quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running 7paws");
+        .run(tauri::generate_context!());
+    match &result {
+        Ok(()) => logging::info("event loop exited"),
+        Err(error) => logging::error(format!("event loop failed: {error}")),
+    }
+    result.expect("error while running 7paws");
 }
 
 #[cfg(test)]

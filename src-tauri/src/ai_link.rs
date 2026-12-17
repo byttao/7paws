@@ -78,6 +78,7 @@ pub(crate) fn start(app: AppHandle) {
         writer: Mutex::new(()),
         changing: Arc::new(Mutex::new(())),
     });
+    crate::logging::info("ai-link: worker starting");
     thread::spawn(move || run(app, rx, status, queue));
 }
 
@@ -89,14 +90,22 @@ fn run(
 ) {
     let set = |state, config: Option<&Config>| {
         if let Ok(mut value) = status.lock() {
+            let changed = value.state != state;
+            let enabled = config.is_some_and(|c| c.enabled);
+            let configured = config.is_some();
             *value = Status {
                 state,
-                enabled: config.is_some_and(|c| c.enabled),
-                configured: config.is_some(),
+                enabled,
+                configured,
                 address: config.map(|c| c.address().to_string()).unwrap_or_default(),
             };
             let update = value.clone();
             drop(value);
+            if changed {
+                crate::logging::info(format!(
+                    "ai-link: state={state} enabled={enabled} configured={configured}"
+                ));
+            }
             let _ = app.emit_to("settings", "ai-link-status", update);
         }
     };

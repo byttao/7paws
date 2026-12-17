@@ -111,6 +111,7 @@ fn code_for_raw(vk: u32, scan: u32, extended: bool) -> &'static str {
 }
 
 pub fn start_global_hooks(app: AppHandle, settings: Arc<Mutex<AppSettings>>) {
+    crate::logging::info("input-hook: starting");
     let (tx, rx) = mpsc::channel::<RawHookMsg>();
     let _ = HOOK_TX.set(tx);
 
@@ -376,6 +377,17 @@ fn run_windows_hook_loop() {
         let hmod = GetModuleHandleW(std::ptr::null());
         let kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), hmod, 0);
         let ms_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hmod, 0);
+        if kb_hook.is_null() {
+            crate::logging::warn("input-hook: keyboard hook registration failed");
+        }
+        if ms_hook.is_null() {
+            crate::logging::warn("input-hook: mouse hook registration failed");
+        }
+        crate::logging::info(format!(
+            "input-hook: windows hooks keyboard={} mouse={}",
+            !kb_hook.is_null(),
+            !ms_hook.is_null()
+        ));
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {}

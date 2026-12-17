@@ -46,6 +46,7 @@
 - [專案結構](#專案結構)
 - [瀏覽器預覽](#瀏覽器預覽)
 - [隱私與安全](#隱私與安全)
+- [執行日誌](#執行日誌)
 - [目前範圍](#目前範圍)
 - [發佈](#發佈)
 - [貢獻者](#貢獻者)
@@ -399,6 +400,14 @@ pnpm dev
 - 隱私模式只傳送左右手動作提示，不顯示具體按鍵。
 - 設定只寫入本機檔案；沒有帳號、遙測或分析。唯一的連網行為是使用者在設定視窗點擊「檢查更新」時存取 GitHub Releases API：只讀取最新版本號，不傳送任何本機資料，也不自動檢查。
 - 設定路徑：Windows 為 `%APPDATA%\7paws\settings.json`，macOS 為 `~/Library/Application Support/7paws/settings.json`。
+
+## 執行日誌
+
+從 `0.6.0-ai.7` 起，應用程式會把啟動、版本、設定摘要、AI 連線狀態、輸入鉤子狀態與 panic 資訊寫入本機日誌；不記錄按鍵、通知內容、配對碼或連線權杖。
+
+- Windows：`%APPDATA%\7paws\logs\7paws.log`
+- macOS：`~/Library/Application Support/7paws/logs/7paws.log`
+- 單一檔案達到 1 MiB 後輪換，保留 `7paws.log.1` 至 `7paws.log.3`；時間戳為 UTC。
 
 ## 目前範圍
 

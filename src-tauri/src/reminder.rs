@@ -190,7 +190,10 @@ fn build_bubble(app: &AppHandle) {
             #[cfg(not(target_os = "macos"))]
             let _ = win;
         }
-        Err(error) => eprintln!("failed to open reminder bubble: {error}"),
+        Err(error) => {
+            crate::logging::error(format!("failed to open reminder bubble: {error}"));
+            eprintln!("failed to open reminder bubble: {error}");
+        }
     }
 }
 
